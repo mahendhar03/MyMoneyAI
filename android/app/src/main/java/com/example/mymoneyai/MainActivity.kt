@@ -5,6 +5,7 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
@@ -67,6 +69,7 @@ fun MoneyScreen(p: android.content.SharedPreferences) {
     var category by remember { mutableStateOf("General") }
     var budget by remember { mutableStateOf(p.getString("budget", "") ?: "") }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val context = LocalContext.current
     val rows = remember(refresh) {
         val a = JSONArray(p.getString("tx", "[]"))
         (0 until a.length()).map { val o = a.getJSONObject(it); Triple(o.optString("date"), o.optString("type"), o.optDouble("amount")) }.reversed()
@@ -77,7 +80,12 @@ fun MoneyScreen(p: android.content.SharedPreferences) {
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { Text("MyMoney AI", style = MaterialTheme.typography.headlineMedium); Text("Offline-first • transactions stay on this device"); Text("Monthly income ₹%.2f | expenses ₹%.2f".format(inc, exp)) }
+                item { Text("MyMoney AI", style = MaterialTheme.typography.headlineMedium); Text("UPI notification details are parsed on-device. Raw notification text is not saved."); Text("Monthly income ₹%.2f | expenses ₹%.2f".format(inc, exp)) }
+                item {
+                    Text("UPI auto-tracking", style = MaterialTheme.typography.titleLarge)
+                    Text("Enable notification access to detect transaction alerts from Google Pay, PhonePe, Paytm and BHIM.")
+                    Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Enable UPI notification access") }
+                }
                 item {
                     Text("Add transaction", style = MaterialTheme.typography.titleLarge)
                     Row { FilterChip(type == "Expense", { type = "Expense" }, { Text("Expense") }); Spacer(Modifier.width(6.dp)); FilterChip(type == "Income", { type = "Income" }, { Text("Income") }) }
