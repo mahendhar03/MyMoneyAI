@@ -34,7 +34,7 @@ class UpiNotificationListener : NotificationListenerService() {
         if (message.isBlank()) return
 
         // Store parsed fields only; raw notification text is not persisted.
-        val amountMatch = Regex("""(?i)(?:₹|rs\\.?\\s*)([0-9,]+(?:\\.[0-9]{1,2})?)""").find(message) ?: return
+        val amountMatch = Regex("""(?i)(?:₹|rs\.?\s*)([0-9,]+(?:\.[0-9]{1,2})?)""").find(message) ?: return
         val amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return
         if (amount <= 0) return
         val lower = message.lowercase(Locale.ROOT)
