@@ -5,6 +5,7 @@ import android.service.notification.StatusBarNotification
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -18,6 +19,12 @@ class UpiNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName !in supportedApps) return
+        val start = Calendar.getInstance().apply {
+            set(2027, Calendar.JANUARY, 1, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        if (sbn.postTime < start) return
+
         val extras = sbn.notification.extras
         val message = listOf(
             extras.getCharSequence("android.title")?.toString().orEmpty(),
@@ -27,7 +34,7 @@ class UpiNotificationListener : NotificationListenerService() {
         if (message.isBlank()) return
 
         // Store parsed fields only; raw notification text is not persisted.
-        val amountMatch = Regex("""(?i)(?:₹|rs\.?\s*)([0-9,]+(?:\.[0-9]{1,2})?)""").find(message) ?: return
+        val amountMatch = Regex("""(?i)(?:₹|rs\\.?\\s*)([0-9,]+(?:\\.[0-9]{1,2})?)""").find(message) ?: return
         val amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return
         if (amount <= 0) return
         val lower = message.lowercase(Locale.ROOT)
