@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'MyMoney_AI_PWA_and_Android_Source.zip'
+      - 'MyMoney_AI_PWA_and_Android_Source_FIXED.zip'
       - '.github/workflows/build-apk.yml'
 
 permissions:
@@ -36,7 +36,7 @@ jobs:
       - name: Extract source package
         run: |
           mkdir -p project
-          unzip -q MyMoney_AI_PWA_and_Android_Source.zip -d project
+          unzip -q MyMoney_AI_PWA_and_Android_Source_FIXED.zip -d project
 
       - name: Build debug APK
         run: gradle -p project/android assembleDebug
