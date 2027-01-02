@@ -177,7 +177,7 @@ private fun MyMoneyApp(p: android.content.SharedPreferences) {
                                 Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                                         Text("NET CASHFLOW · THIS MONTH",color=Color.White.copy(alpha=.82f),fontSize=12.sp,fontWeight=FontWeight.SemiBold)
-                                        IconButton(onClick={hidden=!hidden;p.edit().putBoolean("hide",hidden).apply()}) { Icon(if(hidden)Icons.Filled.Info else Icons.Filled.Info,color=Color.White) }
+                                        IconButton(onClick={hidden=!hidden;p.edit().putBoolean("hide",hidden).apply()}) { Icon(if(hidden)Icons.Filled.Info else Icons.Filled.Info,null,tint=Color.White) }
                                     }
                                     Text(shown(net),fontSize=34.sp,fontWeight=FontWeight.Bold,color=Color.White)
                                     Text("Savings rate  ${if(income>0)((net/income)*100).toInt() else 0}%",color=Color.White.copy(alpha=.9f))
@@ -346,10 +346,10 @@ private fun parsePastedSms(text:String):List<MoneyTx>{
     chunks.forEach{line->
         val lower=line.lowercase(Locale.ROOT)
         if(listOf("otp","one time password","upi pin","cvv","password").any{it in lower})return@forEach
-        val amount=Regex("(?i)(?:rs\\.?|inr|₹)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)").find(line)?.groupValues?.get(1)?.replace(",","")?.toDoubleOrNull()?:return@forEach
+        val amount=Regex("""(?i)(?:rs\\.?|inr|₹)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)""").find(line)?.groupValues?.get(1)?.replace(",","")?.toDoubleOrNull()?:return@forEach
         val type=when{listOf("credited","received","deposited").any{it in lower}->"Income";listOf("debited","paid","sent","spent").any{it in lower}->"Expense";else->return@forEach}
-        val ref=Regex("(?i)(?:utr|ref(?:erence)?(?: no| id)?)[\\s:.-]*([A-Z0-9]{8,})").find(line)?.groupValues?.get(1).orEmpty()
-        val merchant=Regex("(?i)(?:to|from)\\s+([A-Za-z0-9 ._-]{2,30})").find(line)?.groupValues?.get(1)?.trim()?: "Bank transaction"
+        val ref=Regex("""(?i)(?:utr|ref(?:erence)?(?: no| id)?)[\\s:.-]*([A-Z0-9]{8,})""").find(line)?.groupValues?.get(1).orEmpty()
+        val merchant=Regex("""(?i)(?:to|from)\\s+([A-Za-z0-9 ._-]{2,30})""").find(line)?.groupValues?.get(1)?.trim()?: "Bank transaction"
         result.add(MoneyTx(UUID.randomUUID().toString(),today(),type,amount,merchant,"Uncategorised","UPI",ref))
     }
     return result
