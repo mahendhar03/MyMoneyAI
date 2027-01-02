@@ -9,6 +9,24 @@ import java.util.Date
 import java.util.Locale
 
 class UpiNotificationListener : NotificationListenerService() {
+    private fun diagnostic(status: String, packageName: String = "") {
+        getSharedPreferences("mymoney", MODE_PRIVATE).edit()
+            .putString("listener_status", status)
+            .putString("last_notification_app", packageName)
+            .putLong("last_notification_at", System.currentTimeMillis())
+            .apply()
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        diagnostic("Connected")
+    }
+
+    override fun onListenerDisconnected() {
+        diagnostic("Disconnected")
+        super.onListenerDisconnected()
+        requestRebind(android.content.ComponentName(this, UpiNotificationListener::class.java))
+    }
     private val supportedApps = setOf(
         "com.google.android.apps.nbu.paisa.user", // Google Pay
         "com.phonepe.app",
@@ -18,6 +36,7 @@ class UpiNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName !in supportedApps || sbn.isOngoing) return
+        diagnostic("Notification received", sbn.packageName)
 
         val extras = sbn.notification.extras
         val parts = mutableListOf<String>()
@@ -25,22 +44,34 @@ class UpiNotificationListener : NotificationListenerService() {
             .forEach { key -> extras.getCharSequence(key)?.toString()?.let { if (it.isNotBlank()) parts.add(it) } }
         extras.getCharSequenceArray("android.textLines")?.forEach { it?.toString()?.let { s -> if (s.isNotBlank()) parts.add(s) } }
         val message = parts.distinct().joinToString(" ").take(3000)
-        if (message.isBlank()) return
+        if (message.isBlank()) {
+            diagnostic("Notification received but had no readable text", sbn.packageName)
+            return
+        }
 
         val lower = message.lowercase(Locale.ROOT)
         // Never store or process authentication alerts.
-        if (listOf("otp", "one time password", "upi pin", "pin is", "cvv", "verification code", "password").any { it in lower }) return
+        if (listOf("otp", "one time password", "upi pin", "pin is", "cvv", "verification code", "password").any { it in lower }) {
+            diagnostic("Sensitive alert skipped", sbn.packageName)
+            return
+        }
 
         val amountMatch = Regex(
             """(?i)(?:₹|rs\.?\s*|inr\s*)([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
-        ).find(message) ?: return
+        ).find(message) ?: run {
+            diagnostic("Notification received; no amount detected", sbn.packageName)
+            return
+        }
         val amount = amountMatch.groupValues[1].replace(",", "").toDoubleOrNull() ?: return
         if (!amount.isFinite() || amount <= 0.0) return
 
         val type = when {
             listOf("received", "credited", "got payment", "money received", "payment received", " ಹಣ received", "deposited").any { it in lower } -> "Income"
             listOf("paid", "sent", "debited", "payment to", "you have paid", "you paid", "transferred", "payment successful").any { it in lower } -> "Expense"
-            else -> return
+            else -> {
+                diagnostic("Amount found; transaction direction not recognised", sbn.packageName)
+                return
+            }
         }
 
         val prefs = getSharedPreferences("mymoney", MODE_PRIVATE)
@@ -76,6 +107,9 @@ class UpiNotificationListener : NotificationListenerService() {
                 .put("source", sbn.packageName))
         }
         prefs.edit()
+            .putString("listener_status", if (duplicate) "Duplicate transaction skipped" else "Transaction captured")
+            .putString("last_notification_app", sbn.packageName)
+            .putLong("last_notification_at", System.currentTimeMillis())
             .putString("tx", tx.toString())
             .putStringSet("seen_notifications", seen.toList().takeLast(500).toSet())
             .apply()
