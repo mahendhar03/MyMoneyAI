@@ -177,7 +177,7 @@ private fun MyMoneyApp(p: android.content.SharedPreferences) {
                                 Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                                         Text("NET CASHFLOW · THIS MONTH",color=Color.White.copy(alpha=.82f),fontSize=12.sp,fontWeight=FontWeight.SemiBold)
-                                        IconButton(onClick={hidden=!hidden;p.edit().putBoolean("hide",hidden).apply()}) { Icon(if(hidden)Icons.Filled.Info else Icons.Filled.Info,null,tint=Color.White) }
+                                        IconButton(onClick={hidden=!hidden;p.edit().putBoolean("hide",hidden).apply()}) { Text("◉",color=Color.White,fontSize=20.sp) }
                                     }
                                     Text(shown(net),fontSize=34.sp,fontWeight=FontWeight.Bold,color=Color.White)
                                     Text("Savings rate  ${if(income>0)((net/income)*100).toInt() else 0}%",color=Color.White.copy(alpha=.9f))
