@@ -127,6 +127,14 @@ private fun MyMoneyApp(p: android.content.SharedPreferences) {
     var timeframe by remember { mutableStateOf("Monthly") }
     var toast by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Refresh the Compose ledger whenever the notification listener writes a new transaction.
+    DisposableEffect(p) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "tx") refresh++
+        }
+        p.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { p.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
