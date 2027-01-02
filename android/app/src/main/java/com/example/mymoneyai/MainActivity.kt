@@ -130,7 +130,7 @@ private fun MyMoneyApp(p: android.content.SharedPreferences) {
     // Refresh the Compose ledger whenever the notification listener writes a new transaction.
     DisposableEffect(p) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "tx") refresh++
+            if (key == "tx" || key == "listener_status") refresh++
         }
         p.registerOnSharedPreferenceChangeListener(listener)
         onDispose { p.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -196,6 +196,20 @@ private fun MyMoneyApp(p: android.content.SharedPreferences) {
             Column(Modifier.fillMaxSize().padding(pad)) {
                 when(tab) {
                     0 -> LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                        item {
+                            val listenerStatus = p.getString("listener_status", "Not checked") ?: "Not checked"
+                            val listenerApp = p.getString("last_notification_app", "") ?: ""
+                            val enabledListeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
+                            val accessEnabled = enabledListeners.contains(context.packageName)
+                            SectionCard(card,line) {
+                                Text("UPI tracking diagnostics",fontWeight=FontWeight.Bold,color=ink)
+                                Text(if(accessEnabled) "Notification access: Enabled" else "Notification access: OFF — enable it below",color=if(accessEnabled) brand else Orange)
+                                Text("Listener: $listenerStatus",color=ink)
+                                if(listenerApp.isNotBlank()) Text("Last app: $listenerApp",color=muted,fontSize=12.sp)
+                                Text("Make a new test UPI payment. MyMoney AI only reads posted notifications; it cannot import older transactions.",color=muted,fontSize=12.sp)
+                                Button(onClick={context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}) { Text("Open notification access settings") }
+                            }
+                        }
                         item { Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                             Text("Overview",fontSize=25.sp,fontWeight=FontWeight.Bold,color=ink)
                             Card(colors=CardDefaults.cardColors(containerColor=brand),shape=RoundedCornerShape(22.dp)) {
