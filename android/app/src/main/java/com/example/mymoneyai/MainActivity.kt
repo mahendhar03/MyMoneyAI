@@ -62,16 +62,16 @@ private fun parseTransactions(p: android.content.SharedPreferences): List<MoneyT
         val o = a.optJSONObject(i) ?: return@mapNotNull null
         MoneyTx(o.optString("id", UUID.randomUUID().toString()), o.optString("date", today()),
             o.optString("type", "Expense"), o.optDouble("amount", 0.0), o.optString("merchant", o.optString("category", "Transaction")),
-            o.optString("category", "General"), o.optString("method", "Manual"), o.optString("utr", ""))
+            o.optString("category", "General"), o.optString("method", "Manual"), o.optString("utr", ""), o.optLong("createdAt", System.currentTimeMillis()))
     }.sortedByDescending { it.date }
 }
 private fun saveTransactions(p: android.content.SharedPreferences, rows: List<MoneyTx>) {
     val a = JSONArray()
     rows.forEach { t -> a.put(JSONObject().put("id",t.id).put("date",t.date).put("type",t.type).put("amount",t.amount)
-        .put("merchant",t.merchant).put("category",t.category).put("method",t.method).put("utr",t.utr)) }
+        .put("merchant",t.merchant).put("category",t.category).put("method",t.method).put("utr",t.utr).put("createdAt",t.createdAt)) }
     p.edit().putString("tx", a.toString()).apply()
 }
-private data class MoneyTx(val id:String,val date:String,val type:String,val amount:Double,val merchant:String,val category:String,val method:String,val utr:String)
+private data class MoneyTx(val id:String,val date:String,val type:String,val amount:Double,val merchant:String,val category:String,val method:String,val utr:String,val createdAt:Long=System.currentTimeMillis())
 private data class Loan(val id:String,val name:String,val principal:Double,val outstanding:Double,val emi:Double,val dueDay:Int,val months:Int)
 
 fun makeChannel(c: Context) {
@@ -128,6 +128,23 @@ private fun MyMoneyApp(p: android.content.SharedPreferences) {
     var toast by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("Cannot read backup")
+                val array = if (raw.trim().startsWith("[")) JSONArray(raw) else JSONObject(raw).optJSONArray("transactions") ?: JSONArray()
+                val restored = (0 until array.length()).mapNotNull { i ->
+                    val o = array.optJSONObject(i) ?: return@mapNotNull null
+                    val amount = o.optDouble("amount", 0.0)
+                    if (amount <= 0) return@mapNotNull null
+                    MoneyTx(o.optString("id", UUID.randomUUID().toString()),o.optString("date",today()),o.optString("type","Expense"),amount,
+                        o.optString("merchant","Restored entry"),o.optString("category","General"),o.optString("method","Manual"),o.optString("utr",""),o.optLong("createdAt",System.currentTimeMillis()))
+                }
+                require(restored.isNotEmpty()) { "No valid transactions found" }
+                saveTransactions(p,restored); refresh++; toast = "Restored " + restored.size + " transactions"
+            }.onFailure { toast = "Restore failed: " + (it.message ?: "Invalid backup") }
+        }
+    }
     val rows = remember(refresh) { parseTransactions(p) }
     val monthRows = rows.filter { it.date.startsWith(currentMonth()) }
     val income = monthRows.filter{it.type=="Income"}.sumOf{it.amount}
@@ -293,7 +310,9 @@ private fun MyMoneyApp(p: android.content.SharedPreferences) {
                             Text("Offline-first: entries stay on this device. Never enter a UPI PIN, OTP, CVV or bank password.",color=muted)
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){Text("Dark theme",color=ink);Switch(dark,{dark=it;p.edit().putBoolean("dark",it).apply()})}
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){Text("Hide balances",color=ink);Switch(hidden,{hidden=it;p.edit().putBoolean("hide",it).apply()})}
-                            OutlinedButton(onClick={exportBackup(context,rows)}){Text("Export JSON backup")}
+                            OutlinedButton(onClick={exportBackup(context,rows,p)}){Text("Export JSON backup")}
+                            OutlinedButton(onClick={restorePicker.launch(arrayOf("application/json","text/*"))}){Text("Restore from JSON file")}
+                            Text(toast,color=muted,fontSize=12.sp)
                             OutlinedButton(onClick={p.edit().clear().apply();refresh++;toast="Local data erased"}){Text("Erase all data") }
                         } }
                     }
@@ -324,7 +343,9 @@ private fun MyMoneyApp(p: android.content.SharedPreferences) {
     var category by remember{mutableStateOf(existing?.category?:"General")}
     var method by remember{mutableStateOf(existing?.method?:"UPI")}
     var utr by remember{mutableStateOf(existing?.utr?:"")}
-    val duplicate=rows.any{it.id!=existing?.id && ((utr.isNotBlank()&&it.utr.equals(utr,true)) || (it.amount==(amount.toDoubleOrNull()?:-1.0)&&it.merchant.equals(merchant,true)&&it.date==today()))}
+    val duplicate=rows.any{it.id!=existing?.id && ((utr.isNotBlank()&&it.utr.equals(utr.trim(),true)) ||
+        (it.amount==(amount.toDoubleOrNull()?:-1.0)&&it.merchant.trim().equals(merchant.trim(),true)&&
+        kotlin.math.abs(System.currentTimeMillis()-it.createdAt)<=15*60*1000L))}
     AlertDialog(onDismissRequest=onDismiss,title={Text(if(existing==null)"Add transaction" else "Edit transaction")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("Expense","Income").forEach{FilterChip(selected=type==it,onClick={type=it},label={Text(it)})}}
         OutlinedTextField(amount,{amount=it},Modifier.fillMaxWidth(),label={Text("Amount (₹)")},singleLine=true)
@@ -332,13 +353,18 @@ private fun MyMoneyApp(p: android.content.SharedPreferences) {
         OutlinedTextField(category,{category=it},Modifier.fillMaxWidth(),label={Text("Category")},singleLine=true)
         OutlinedTextField(method,{method=it},Modifier.fillMaxWidth(),label={Text("Payment method")},singleLine=true)
         OutlinedTextField(utr,{utr=it},Modifier.fillMaxWidth(),label={Text("UTR / reference (optional)")},singleLine=true)
-        if(duplicate)Text("Possible duplicate: matching reference or same merchant and amount today.",color=Color(0xFFB45309),fontSize=12.sp)
+        if(duplicate)Text("Possible duplicate: matching UTR or same merchant and amount within 15 minutes.",color=Color(0xFFB45309),fontSize=12.sp)
     }},confirmButton={TextButton(onClick={val v=amount.toDoubleOrNull();if(v!=null&&v>0&&merchant.isNotBlank())onSave(MoneyTx(existing?.id?:UUID.randomUUID().toString(),existing?.date?:today(),type,v,merchant,category,method,utr))}){Text("Save")}},dismissButton={Row{if(existing!=null)TextButton(onClick={onDelete(existing.id)}){Text("Delete")};TextButton(onClick=onDismiss){Text("Cancel")}}})
 }
 private fun sendReport(c:Context,spent:Double,received:Double,count:Int){makeChannel(c);val n=NotificationCompat.Builder(c,"daily").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("MyMoney AI · Yesterday").setContentText("Spent ${inr(spent)} · Received ${inr(received)} · ${count} transactions").build();if(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(c,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)c.getSystemService(NotificationManager::class.java).notify(8,n)}
 private fun exportCsv(c:Context,rows:List<MoneyTx>){val s=buildString{append("Date,Type,Merchant,Category,Method,Amount,UTR\n");rows.forEach{append("${it.date},${it.type},\"${it.merchant.replace("\"","") }\",\"${it.category}\",${it.method},${it.amount},${it.utr}\n")}};shareText(c,s,"text/csv","MyMoney AI transactions.csv")}
 private fun exportText(c:Context,rows:List<MoneyTx>,period:String){val s=buildString{append("MyMoney AI · $period report\n\n");rows.forEach{append("${it.date} · ${it.type} · ${it.merchant} · ${inr(it.amount)}\n")}};shareText(c,s,"text/plain","MyMoney AI report.txt")}
-private fun exportBackup(c:Context,rows:List<MoneyTx>){val a=JSONArray();rows.forEach{a.put(JSONObject().put("id",it.id).put("date",it.date).put("type",it.type).put("amount",it.amount).put("merchant",it.merchant).put("category",it.category).put("method",it.method).put("utr",it.utr))};shareText(c,a.toString(2),"application/json","MyMoney AI backup.json")}
+private fun exportBackup(c:Context,rows:List<MoneyTx>,p:android.content.SharedPreferences){
+    val root=JSONObject().put("app","MyMoney AI").put("version",2).put("exportedAt",System.currentTimeMillis())
+        .put("transactions",JSONArray().also{a->rows.forEach{a.put(JSONObject().put("id",it.id).put("date",it.date).put("type",it.type).put("amount",it.amount).put("merchant",it.merchant).put("category",it.category).put("method",it.method).put("utr",it.utr).put("createdAt",it.createdAt))}})
+        .put("settings",JSONObject().put("budget",p.getString("budget","")).put("dark",p.getBoolean("dark",false)).put("hide",p.getBoolean("hide",false)))
+    shareText(c,root.toString(2),"application/json","MyMoney AI backup.json")
+}
 private fun shareText(c:Context,s:String,mime:String,title:String){val i=Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_TEXT,s).putExtra(Intent.EXTRA_TITLE,title);c.startActivity(Intent.createChooser(i,"Export MyMoney AI"))}
 private fun parsePastedSms(text:String):List<MoneyTx>{
     val result=mutableListOf<MoneyTx>()
