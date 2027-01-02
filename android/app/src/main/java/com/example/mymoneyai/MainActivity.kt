@@ -83,7 +83,10 @@ fun MoneyScreen(p: android.content.SharedPreferences) {
     var amount by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("General") }
     var budget by remember { mutableStateOf(p.getString("budget", "") ?: "") }
+    var emi by remember { mutableStateOf(p.getString("emi", "") ?: "") }
     var showAdd by remember { mutableStateOf(false) }
+    var showValues by remember { mutableStateOf(true) }
+    var tab by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val rows = remember(refresh) {
@@ -98,129 +101,121 @@ fun MoneyScreen(p: android.content.SharedPreferences) {
     val income = monthRows.filter { it.type == "Income" }.sumOf { it.amount }
     val expense = monthRows.filter { it.type == "Expense" }.sumOf { it.amount }
     val balance = income - expense
+    val emiValue = emi.toDoubleOrNull() ?: 0.0
     val budgetValue = budget.toDoubleOrNull() ?: 0.0
     val progress = if (budgetValue > 0) (expense / budgetValue).toFloat().coerceIn(0f, 1f) else 0f
+    val savings = if (income > 0) ((balance / income) * 100).toInt().coerceIn(0, 100) else 0
+    fun money(v: Double) = if (showValues) "₹%,.0f".format(v) else "₹ •••••"
 
-    MaterialTheme(colorScheme = lightColorScheme(primary = Navy, secondary = Green, background = Page, surface = Color.White)) {
-        Surface(Modifier.fillMaxSize(), color = Page) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("MY MONEY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                            Text("Good day 👋", color = Navy, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                            Text("Your money, made clearer.", color = Muted, fontSize = 14.sp)
-                        }
-                        Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFE4F6F0)) {
-                            Text("₹", Modifier.padding(horizontal = 15.dp, vertical = 10.dp), color = Green, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                item {
-                    Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Navy)) {
-                        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("THIS MONTH • BALANCE", color = Color(0xFFB9C4D7), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-                            Text("₹%,.2f".format(balance), color = Color.White, fontSize = 31.sp, fontWeight = FontWeight.Bold)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                MetricTile("Income", income, Color(0xFF8FE0C2), Modifier.weight(1f))
-                                MetricTile("Expenses", expense, Color(0xFFFFB7A9), Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { showAdd = true }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp)) { Text("+ Add transaction", fontWeight = FontWeight.SemiBold) }
-                        OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp)) { Text("UPI tracking") }
-                    }
-                }
-                item {
-                    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Monthly budget", color = Navy, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                                Text(if (budgetValue > 0) "₹%,.0f".format(budgetValue) else "Set budget", color = Green, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedTextField(value = budget, onValueChange = { budget = it; p.edit().putString("budget", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Monthly limit (₹)") }, singleLine = true, shape = RoundedCornerShape(14.dp))
-                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp), color = if (progress >= 1f) Color(0xFFE36D62) else Green, trackColor = Color(0xFFE9EDF3))
-                            Text("₹%,.2f spent".format(expense) + if (budgetValue > 0) " of ₹%,.2f".format(budgetValue) else " this month", color = Muted, fontSize = 12.sp)
-                        }
-                    }
-                }
-                item {
-                    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF7F3))) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("AUTOMATIC UPI TRACKING", color = Color(0xFF168363), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                            Text("Tracking from 1 January 2027", color = Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text("Allow notification access to detect supported UPI payment alerts. Details are processed on this phone.", color = Muted, fontSize = 12.sp)
-                            TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Manage notification access →") }
-                        }
-                    }
-                }
-                item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Recent transactions", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold); Text("Since 01 Jan 2027", color = Muted, fontSize = 11.sp) } }
-                if (rows.isEmpty()) {
+    MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF117C68), secondary = Color(0xFF329987), background = Color(0xFFF5F8F7))) {
+        Column(Modifier.fillMaxSize().background(Color(0xFFF5F8F7))) {
+            Row(Modifier.fillMaxWidth().height(58.dp).background(Color(0xFF202020)).padding(horizontal = 16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("⌂", color = Color.White, fontSize = 27.sp)
+                Text("MyMoney AI  ⌄", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("⚙", color = Color.White, fontSize = 24.sp) }
+            }
+            Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(listOf("MyMoney AI", "Activity", "Budgets", "Reports", "More")[tab], color = Color(0xFF172126), fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Button(onClick = { showAdd = true }, shape = RoundedCornerShape(14.dp)) { Text("＋  Add", fontSize = 16.sp) }
+            }
+            when (tab) {
+                0 -> LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 18.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     item {
-                        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.fillMaxWidth().padding(22.dp)) {
-                                Text("No transactions yet", color = Navy, fontWeight = FontWeight.Bold)
-                                Text("Your supported UPI alerts and manually added transactions will appear here.", color = Muted, fontSize = 13.sp)
+                        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF117C68))) {
+                            Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text("This month's net cashflow", color = Color(0xFFD1EEE7), fontSize = 17.sp)
+                                    Surface(color = Color(0xFF329987), shape = RoundedCornerShape(18.dp)) { TextButton(onClick = { showValues = !showValues }) { Text("◎", color = Color.White, fontSize = 24.sp) } }
+                                }
+                                Text(money(balance), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                                Text("Savings rate $savings% · Local offline ledger", color = Color(0xFFC4E5DD), fontSize = 15.sp)
+                                Spacer(Modifier.height(12.dp))
+                                HorizontalDivider(color = Color(0xFF55A998))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(Modifier.weight(1f)) { Text("Income", color = Color(0xFFC4E5DD), fontSize = 15.sp); Text(money(income), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold) }
+                                    Column(Modifier.weight(1f)) { Text("Expenses", color = Color(0xFFC4E5DD), fontSize = 15.sp); Text(money(expense), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold) }
+                                }
+                                Column { Text("Monthly EMI load", color = Color(0xFFC4E5DD), fontSize = 15.sp); Text(money(emiValue), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold) }
+                                Button(onClick = { showAdd = true }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0B705F)), shape = RoundedCornerShape(13.dp)) { Text("＋  Add entry", fontSize = 17.sp) }
+                                OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White), shape = RoundedCornerShape(13.dp)) { Text("▤  Enable UPI tracking", fontSize = 16.sp) }
                             }
                         }
                     }
-                } else {
-                    items(rows.take(80)) { tx ->
-                        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    item {
+                        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("Monthly budget", color = Color(0xFF172126), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                OutlinedTextField(value = budget, onValueChange = { budget = it; p.edit().putString("budget", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Budget limit (₹)") }, singleLine = true)
+                                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(7.dp))
+                                Text("Spent " + money(expense) + if (budgetValue > 0) " of " + money(budgetValue) else "", color = Color(0xFF71817D), fontSize = 12.sp)
+                                OutlinedTextField(value = emi, onValueChange = { emi = it; p.edit().putString("emi", it).apply() }, modifier = Modifier.fillMaxWidth(), label = { Text("Monthly EMI total (₹)") }, singleLine = true)
+                            }
+                        }
+                    }
+                    item { Text("Recent transactions", color = Color(0xFF172126), fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                    if (rows.isEmpty()) item { Text("No transactions yet. Add an entry or enable UPI tracking.", color = Color(0xFF71817D)) }
+                    else items(rows.take(60)) { tx ->
+                        Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                             Row(Modifier.fillMaxWidth().padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(tx.category.ifBlank { "Transaction" }, color = Navy, fontWeight = FontWeight.SemiBold)
-                                    Text("${tx.date} • ${if (tx.source == "Manual") "Manual entry" else "UPI notification"}", color = Muted, fontSize = 11.sp)
-                                }
-                                Text((if (tx.type == "Income") "+" else "−") + "₹%,.2f".format(tx.amount), color = if (tx.type == "Income") Green else Color(0xFFD45E55), fontWeight = FontWeight.Bold)
+                                Column(Modifier.weight(1f)) { Text(tx.category.ifBlank { "Transaction" }, color = Color(0xFF172126), fontWeight = FontWeight.SemiBold); Text(tx.date + " · " + tx.source, color = Color(0xFF71817D), fontSize = 11.sp) }
+                                Text((if (tx.type == "Income") "+" else "−") + money(tx.amount), color = if (tx.type == "Income") Color(0xFF117C68) else Color(0xFFD45E55), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
-                item {
-                    if (Build.VERSION.SDK_INT >= 33) OutlinedButton(onClick = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }, modifier = Modifier.fillMaxWidth()) { Text("Enable 6 AM daily report notifications") }
-                    Text("Privacy-first • Transaction details stay on this device", color = Muted, fontSize = 11.sp)
+                1 -> LazyColumn(Modifier.weight(1f).padding(16.dp)) { if (rows.isEmpty()) item { Text("No transactions recorded yet.") } else items(rows) { tx -> Text(tx.date + " · " + tx.category + " · " + money(tx.amount), Modifier.padding(vertical = 8.dp)) } }
+                2 -> Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Monthly spending limit", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    OutlinedTextField(value = budget, onValueChange = { budget = it; p.edit().putString("budget", it).apply() }, label = { Text("Budget amount (₹)") }, modifier = Modifier.fillMaxWidth())
+                    Text("Spent " + money(expense) + " · Remaining " + money((budgetValue - expense).coerceAtLeast(0.0)))
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                }
+                3 -> Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Monthly report", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("Income  " + money(income)); Text("Expenses  " + money(expense)); Text("Net cashflow  " + money(balance)); Text("EMI load  " + money(emiValue))
+                    if (Build.VERSION.SDK_INT >= 33) OutlinedButton(onClick = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Enable 6 AM report notification") }
+                }
+                else -> Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("Settings & tracking", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Manage UPI notification access") }
+                    if (Build.VERSION.SDK_INT >= 33) OutlinedButton(onClick = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow daily report notifications") }
+                    Text("Your transaction ledger is stored locally on this device.")
+                }
+            }
+            Row(Modifier.fillMaxWidth().background(Color.White).padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf("⌂" to "Home", "☷" to "Activity", "▣" to "Budgets", "▥" to "Reports", "•••" to "More").forEachIndexed { index, pair ->
+                    TextButton(onClick = { tab = index }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp)) {
+                        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                            Text(pair.first, color = if (tab == index) Color(0xFF117C68) else Color(0xFF6D7774), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text(pair.second, color = if (tab == index) Color(0xFF117C68) else Color(0xFF6D7774), fontSize = 11.sp)
+                        }
+                    }
                 }
             }
         }
     }
-    if (showAdd) {
-        AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text("Add transaction") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = type == "Expense", onClick = { type = "Expense" }, label = { Text("Expense") })
-                        FilterChip(selected = type == "Income", onClick = { type = "Income" }, label = { Text("Income") })
-                    }
-                    OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("Amount (₹)") }, singleLine = true)
-                    OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val v = amount.toDoubleOrNull()
-                    if (v != null && v > 0) {
-                        val a = JSONArray(p.getString("tx", "[]"))
-                        a.put(JSONObject().put("id", UUID.randomUUID().toString()).put("date", SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())).put("type", type).put("amount", v).put("category", category).put("source", "Manual"))
-                        p.edit().putString("tx", a.toString()).apply()
-                        amount = ""; refresh++; showAdd = false
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
-        )
-    }
+    if (showAdd) AlertDialog(
+        onDismissRequest = { showAdd = false }, title = { Text("Add entry") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = type == "Expense", onClick = { type = "Expense" }, label = { Text("Expense") })
+                FilterChip(selected = type == "Income", onClick = { type = "Income" }, label = { Text("Income") })
+            }
+            OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("Amount (₹)") }, singleLine = true)
+            OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true)
+        } },
+        confirmButton = { TextButton(onClick = {
+            val v = amount.toDoubleOrNull()
+            if (v != null && v > 0) {
+                val a = JSONArray(p.getString("tx", "[]"))
+                a.put(JSONObject().put("id", UUID.randomUUID().toString()).put("date", SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())).put("type", type).put("amount", v).put("category", category).put("source", "Manual"))
+                p.edit().putString("tx", a.toString()).apply()
+                amount = ""; refresh++; showAdd = false
+            }
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
+    )
 }
-
 @Composable
 private fun MetricTile(label: String, value: Double, valueColor: Color, modifier: Modifier) {
     Column(modifier = modifier.background(Color(0xFF263550), RoundedCornerShape(16.dp)).padding(12.dp)) {
